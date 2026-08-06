@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+*.log
+server/data/*.sqlite
+server/data/*.sqlite-*
+coverage/
+.DS_Store
+
+# SQLite runtime files
+**/data/*.sqlite
+**/data/*.sqlite-*
