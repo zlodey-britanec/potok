@@ -1,10 +1,11 @@
+import { createHmac } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import express, { type Express } from "express";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
-import type { AppConfig } from "./types";
+import type { AppConfig, IceServerConfig, TurnConfig } from "./types";
 import type { PersistenceStore } from "./database/PersistenceStore";
 import { RoomService } from "./rooms/RoomService";
 import { RoomRuntime } from "./rooms/RoomRuntime";
@@ -31,8 +32,15 @@ function isBackendPath(pathname: string): boolean {
     || pathname.startsWith("/socket.io/");
 }
 
+function turnIceServer(turn: TurnConfig, sessionId: string, expiresAt: number): IceServerConfig {
+  if (!("sharedSecret" in turn)) return turn;
+  const username = `${Math.floor(expiresAt / 1000)}:${sessionId}`;
+  const credential = createHmac("sha1", turn.sharedSecret).update(username).digest("base64");
+  return { urls: turn.urls, username, credential };
+}
+
 export function createApp(dependencies: AppDependencies): Express {
-  const { config, service, runtime } = dependencies;
+  const { config, database, service, runtime } = dependencies;
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
@@ -57,7 +65,17 @@ export function createApp(dependencies: AppDependencies): Express {
   app.use("/api", apiLimiter);
 
   app.get("/api/health", (_request, response) => response.json({ status: "ok" }));
-  app.get("/api/config", (_request, response) => response.json({ iceServers: config.iceServers }));
+  app.get("/api/config", (request, response) => {
+    response.set("Cache-Control", "private, no-store");
+    const iceServers = [...config.iceServers];
+    const session = config.turn ? service.findSessionFromToken(readSessionToken(request)) : null;
+    const room = session && !session.isBlocked ? database.findRoomById(session.roomId) : null;
+    if (config.turn && session && room?.status === "active") {
+      const expiresAt = Math.min(Date.parse(session.expiresAt), Date.parse(room.expiresAt));
+      if (expiresAt > Date.now()) iceServers.push(turnIceServer(config.turn, session.id, expiresAt));
+    }
+    response.json({ iceServers });
+  });
 
   app.post("/api/rooms", roomCreationLimiter, (request, response, next) => {
     try {

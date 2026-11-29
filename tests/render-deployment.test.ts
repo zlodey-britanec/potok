@@ -1,10 +1,11 @@
+import { createHmac } from "node:crypto";
 import path from "node:path";
 import type { Server as HttpServer } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { io as createClient, type Socket } from "socket.io-client";
 import { loadConfig } from "../server/src/config";
-import { connectSocket, cookieHeader, startSocketTestServer } from "./helpers";
+import { connectSocket, cookieHeader, createTestContext, startSocketTestServer } from "./helpers";
 
 describe("Render deployment configuration", () => {
   let httpServer: HttpServer | null = null;
@@ -46,15 +47,70 @@ describe("Render deployment configuration", () => {
       .toBe("https://voice.example.com");
   });
 
-  it("accepts Socket.IO polling from the configured origin", async () => {
-    const started = await startSocketTestServer();
+  it("joins a room via browser-style same-origin polling without an Origin header", async () => {
+    const started = await startSocketTestServer({ sameOrigin: true });
     httpServer = started.httpServer;
     closeDatabase = () => started.context.database.close();
     const ownerResponse = await request(started.context.app).post("/api/rooms").send({}).expect(201);
     const cookie = cookieHeader(ownerResponse.headers["set-cookie"]);
 
-    socket = await connectSocket(started.url, cookie, ownerResponse.body.room.inviteCode as string, ["polling"]);
+    socket = await connectSocket(started.url, cookie, ownerResponse.body.room.inviteCode as string, ["polling"], {
+      "Sec-Fetch-Site": "same-origin"
+    });
     expect(socket.connected).toBe(true);
+  });
+
+  it("rejects polling from another site, the wrong host, or an explicit untrusted origin", async () => {
+    const started = await startSocketTestServer();
+    httpServer = started.httpServer;
+    closeDatabase = () => started.context.database.close();
+    const handshake = () => request(started.url).get("/socket.io/?EIO=4&transport=polling");
+    const host = new URL(started.context.config.clientOrigin).host;
+
+    await handshake().set("Host", host).set("Sec-Fetch-Site", "same-site").expect(403);
+    await handshake().set("Host", "other.example").set("Sec-Fetch-Site", "same-origin").expect(403);
+    await handshake().set("Host", host).set("Sec-Fetch-Site", "same-origin")
+      .set("Origin", "https://other.example").expect(403);
+  });
+
+  it("issues expiring TURN credentials only to a session in an active room", async () => {
+    const urls = ["turn:relay.example.com:3478?transport=udp", "turns:relay.example.com:443?transport=tcp"];
+    const sharedSecret = "test-only-turn-secret";
+    const config = loadConfig({ NODE_ENV: "test", TURN_URL: urls.join(", "), TURN_SHARED_SECRET: sharedSecret });
+    const context = createTestContext(config);
+    closeDatabase = () => context.database.close();
+
+    const anonymous = await request(context.app).get("/api/config").expect(200);
+    expect(anonymous.body.iceServers).toEqual(config.iceServers);
+
+    const created = await request(context.app).post("/api/rooms").send({}).expect(201);
+    const cookie = cookieHeader(created.headers["set-cookie"]);
+    const activeRoom = context.service.getOpenRoom(created.body.room.inviteCode as string);
+    const session = context.database.findSessionById(activeRoom.ownerSessionId)!;
+    const expiresAt = Math.floor(Math.min(Date.parse(activeRoom.expiresAt), Date.parse(session.expiresAt)) / 1000);
+    const username = `${expiresAt}:${session.id}`;
+    const credential = createHmac("sha1", sharedSecret).update(username).digest("base64");
+    const authenticated = await request(context.app).get("/api/config").set("Cookie", cookie)
+      .expect("Cache-Control", "private, no-store").expect(200);
+    expect(authenticated.body.iceServers).toEqual([...config.iceServers, { urls, username, credential }]);
+
+    context.service.closeRoom(activeRoom, session);
+    const closed = await request(context.app).get("/api/config").set("Cookie", cookie).expect(200);
+    expect(closed.body.iceServers).toEqual(config.iceServers);
+  });
+
+  it("keeps the single-URL configuration for a managed TURN service", () => {
+    const config = loadConfig({
+      NODE_ENV: "test",
+      TURN_URL: "relay.example.com:3478",
+      TURN_USERNAME: "test-username",
+      TURN_PASSWORD: "test-password"
+    });
+    expect(config.turn).toEqual({
+      urls: "turn:relay.example.com:3478",
+      username: "test-username",
+      credential: "test-password"
+    });
   });
 
   it("rejects Socket.IO handshakes from an unconfigured origin", async () => {

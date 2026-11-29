@@ -15,7 +15,7 @@ const app = createApp({ config, database, runtime, service });
 const httpServer = createServer(app);
 createSocketServer(httpServer, config, database, service, runtime);
 
-if (!config.turnConfigured) {
+if (!config.turn) {
   console.warn("TURN server is not configured. Some users may be unable to connect.");
 }
 if (config.nodeEnv === "production") {

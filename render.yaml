@@ -23,9 +23,3 @@ services:
         value: 24
       - key: STUN_URL
         value: stun.l.google.com:19302
-      - key: TURN_URL
-        value: ""
-      - key: TURN_USERNAME
-        value: ""
-      - key: TURN_PASSWORD
-        value: ""

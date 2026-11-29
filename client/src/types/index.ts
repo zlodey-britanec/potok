@@ -32,7 +32,7 @@ export interface ChatMessage {
 }
 
 export interface IceServerConfig {
-  urls: string;
+  urls: string | string[];
   username?: string;
   credential?: string;
 }

@@ -53,10 +53,14 @@ export interface PublicMessage {
 }
 
 export interface IceServerConfig {
-  urls: string;
+  urls: string | string[];
   username?: string;
   credential?: string;
 }
+
+export type TurnConfig = { urls: IceServerConfig["urls"] } & (
+  { sharedSecret: string } | { username: string; credential: string }
+);
 
 export interface AppConfig {
   nodeEnv: "development" | "test" | "production";
@@ -66,7 +70,7 @@ export interface AppConfig {
   sessionTtlHours: number;
   roomTtlHours: number;
   iceServers: IceServerConfig[];
-  turnConfigured: boolean;
+  turn?: TurnConfig;
 }
 
 export interface ApiErrorBody {

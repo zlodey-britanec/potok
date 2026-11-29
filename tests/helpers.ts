@@ -19,13 +19,11 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     sessionTtlHours: 24,
     roomTtlHours: 24,
     iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
-    turnConfigured: false,
     ...overrides
   };
 }
 
-export function createTestContext() {
-  const config = testConfig();
+export function createTestContext(config = testConfig()) {
   const database = new AppDatabase(":memory:");
   const runtime = new RoomRuntime();
   const service = new RoomService(database, config);
@@ -35,17 +33,19 @@ export function createTestContext() {
 
 export type TestClientSocket = ClientSocket<ServerToClientEvents, ClientToServerEvents>;
 
-export async function startSocketTestServer(): Promise<{
+export async function startSocketTestServer({ sameOrigin = false } = {}): Promise<{
   httpServer: HttpServer;
   url: string;
   context: ReturnType<typeof createTestContext>;
 }> {
-  const context = createTestContext();
-  const httpServer = createServer(context.app);
-  createSocketServer(httpServer, context.config, context.database, context.service, context.runtime);
+  const httpServer = createServer();
   await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
   const address = httpServer.address() as AddressInfo;
-  return { httpServer, url: `http://127.0.0.1:${address.port}`, context };
+  const url = `http://127.0.0.1:${address.port}`;
+  const context = createTestContext(sameOrigin ? testConfig({ clientOrigin: url }) : testConfig());
+  httpServer.on("request", context.app);
+  createSocketServer(httpServer, context.config, context.database, context.service, context.runtime);
+  return { httpServer, url, context };
 }
 
 export function cookieHeader(setCookie: string[] | string | undefined): string {
@@ -57,12 +57,13 @@ export function connectSocket(
   url: string,
   cookie: string,
   inviteCode: string,
-  transports: Array<"websocket" | "polling"> = ["websocket"]
+  transports: Array<"websocket" | "polling"> = ["websocket"],
+  headers: Record<string, string> = { Origin: "http://localhost:5173" }
 ): Promise<TestClientSocket> {
   return new Promise((resolve, reject) => {
     const socket: TestClientSocket = createClient(url, {
       transports,
-      extraHeaders: { Cookie: cookie, Origin: "http://localhost:5173" },
+      extraHeaders: { ...headers, Cookie: cookie },
       reconnection: false,
       timeout: 5_000
     });

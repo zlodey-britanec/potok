@@ -1,6 +1,6 @@
 import path from "node:path";
 import { z } from "zod";
-import type { AppConfig, IceServerConfig } from "./types";
+import type { AppConfig, IceServerConfig, TurnConfig } from "./types";
 
 const environmentSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -13,7 +13,8 @@ const environmentSchema = z.object({
   STUN_URL: z.string().default("stun:stun.l.google.com:19302"),
   TURN_URL: z.string().optional(),
   TURN_USERNAME: z.string().optional(),
-  TURN_PASSWORD: z.string().optional()
+  TURN_PASSWORD: z.string().optional(),
+  TURN_SHARED_SECRET: z.string().optional()
 });
 
 function resolveClientOrigin(value: string | undefined, nodeEnv: AppConfig["nodeEnv"]): string {
@@ -52,16 +53,17 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     iceServers.push({ urls: normalizeIceUrl(parsed.STUN_URL, "stun") });
   }
 
-  const turnConfigured = Boolean(
-    parsed.TURN_URL?.trim() && parsed.TURN_USERNAME?.trim() && parsed.TURN_PASSWORD?.trim()
-  );
-
-  if (turnConfigured && parsed.TURN_URL && parsed.TURN_USERNAME && parsed.TURN_PASSWORD) {
-    iceServers.push({
-      urls: normalizeIceUrl(parsed.TURN_URL, "turn"),
-      username: parsed.TURN_USERNAME,
-      credential: parsed.TURN_PASSWORD
-    });
+  const turnUrls = parsed.TURN_URL?.split(",")
+    .map((url) => normalizeIceUrl(url, "turn"))
+    .filter((url) => /^turns?:/i.test(url)) ?? [];
+  const urls = turnUrls.length === 1 ? turnUrls[0] : turnUrls;
+  const sharedSecret = parsed.TURN_SHARED_SECRET?.trim();
+  const username = parsed.TURN_USERNAME?.trim();
+  const credential = parsed.TURN_PASSWORD;
+  let turn: TurnConfig | undefined;
+  if (urls && turnUrls.length > 0) {
+    if (sharedSecret) turn = { urls, sharedSecret };
+    else if (username && credential?.trim()) turn = { urls, username, credential };
   }
 
   return {
@@ -75,6 +77,6 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     sessionTtlHours: parsed.SESSION_TTL_HOURS,
     roomTtlHours: parsed.ROOM_TTL_HOURS,
     iceServers,
-    turnConfigured
+    ...(turn ? { turn } : {})
   };
 }

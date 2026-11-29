@@ -59,6 +59,7 @@ export function createSocketServer(
   service: RoomService,
   runtime: RoomRuntime
 ): SocketServer<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData> {
+  const clientHost = new URL(config.clientOrigin).host;
   const io = new SocketServer<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>(httpServer, {
     cors: {
       origin: config.clientOrigin,
@@ -66,7 +67,13 @@ export function createSocketServer(
       methods: ["GET", "POST"]
     },
     allowRequest: (request, callback) => {
-      callback(null, request.headers.origin === config.clientOrigin);
+      const origin = request.headers.origin;
+      // Same-origin polling GETs can omit Origin. WebSocket upgrades still require it.
+      const sameOriginPolling = request.method === "GET"
+        && request.headers.upgrade === undefined
+        && request.headers["sec-fetch-site"] === "same-origin"
+        && request.headers.host?.toLowerCase() === clientHost;
+      callback(null, origin === undefined ? sameOriginPolling : origin === config.clientOrigin);
     },
     transports: ["websocket", "polling"],
     pingTimeout: 20_000,
