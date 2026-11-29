@@ -41,6 +41,17 @@ describe("production frontend delivery", () => {
     expect(missingApi.body.error.code).toBe("NOT_FOUND");
   });
 
+  it("trusts Render forwarding headers and emits secure production cookies", async () => {
+    expect(app.get("trust proxy")).toBe(1);
+    const response = await request(app)
+      .post("/api/rooms")
+      .set("X-Forwarded-Proto", "https")
+      .set("X-Forwarded-For", "203.0.113.10")
+      .send({})
+      .expect(201);
+    expect(response.headers["set-cookie"]?.[0]).toContain("Secure");
+  });
+
   it("does not return the SPA document for the Socket.IO transport path", async () => {
     const response = await request(app).get("/socket.io/not-a-handshake").expect(404).expect("Content-Type", /json/);
     expect(response.body.error.code).toBe("NOT_FOUND");

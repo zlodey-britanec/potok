@@ -1,6 +1,4 @@
 import "dotenv/config";
-import fs from "node:fs";
-import path from "node:path";
 import { createServer } from "node:http";
 import { loadConfig } from "./config";
 import { AppDatabase } from "./database/Database";
@@ -10,7 +8,6 @@ import { createApp } from "./app";
 import { createSocketServer } from "./socket/createSocketServer";
 
 const config = loadConfig();
-fs.mkdirSync(path.dirname(config.databasePath), { recursive: true });
 const database = new AppDatabase(config.databasePath);
 const runtime = new RoomRuntime();
 const service = new RoomService(database, config);
@@ -21,6 +18,9 @@ createSocketServer(httpServer, config, database, service, runtime);
 if (!config.turnConfigured) {
   console.warn("TURN server is not configured. Some users may be unable to connect.");
 }
+if (config.nodeEnv === "production") {
+  console.warn("SQLite storage is ephemeral on Render Free. Rooms, sessions, and messages are lost after restart or redeploy.");
+}
 
 const cleanupTimer = setInterval(() => {
   const removed = database.cleanupExpired(new Date().toISOString());
@@ -29,7 +29,7 @@ const cleanupTimer = setInterval(() => {
 cleanupTimer.unref();
 
 httpServer.listen(config.port, "0.0.0.0", () => {
-  console.info(`Voice Social is running at http://localhost:${config.port}`);
+  console.info(`Voice Social is listening on 0.0.0.0:${config.port}`);
 });
 
 function shutdown(): void {

@@ -1,3 +1,5 @@
-process.env.NODE_ENV = "production";
+import "dotenv/config";
+
+process.env.NODE_ENV ??= "production";
 
 require("./server");

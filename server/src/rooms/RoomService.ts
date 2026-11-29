@@ -1,5 +1,5 @@
 import type { AppConfig, PublicMessage, RoomRecord, SessionRecord } from "../types";
-import { AppDatabase } from "../database/Database";
+import type { PersistenceStore } from "../database/PersistenceStore";
 import { AppError, roomErrors } from "../utils/errors";
 import { addHoursIso, nowIso } from "../utils/time";
 import { generateId, generateInviteCode, generateSessionToken, hashSessionToken } from "../utils/ids";
@@ -18,7 +18,7 @@ export interface JoinedRoom {
 
 export class RoomService {
   public constructor(
-    private readonly database: AppDatabase,
+    private readonly database: PersistenceStore,
     private readonly config: AppConfig
   ) {}
 

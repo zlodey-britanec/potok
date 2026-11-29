@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { MessageCircle, Users, X } from "lucide-react";
+import { MessageCircle, RefreshCw, Users, X } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { ChatPanel } from "../components/ChatPanel";
@@ -32,9 +32,14 @@ export function RoomPage() {
   const [mediaBusy, setMediaBusy] = useState(false);
   const [mediaError, setMediaError] = useState("");
   const [connected, setConnected] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setPageError("");
+    setBootstrap(null);
+    setIceServers([]);
     void Promise.all([api.bootstrap(inviteCode), api.getIceServers()])
       .then(([bootstrapResult, servers]) => {
         if (!active) return;
@@ -45,12 +50,14 @@ export function RoomPage() {
         if (!active) return;
         setPageError(caught instanceof Error ? caught.message : "Не удалось открыть комнату");
       })
-      .finally(() => active && setLoading(false));
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
       for (const track of streamRef.current?.getTracks() ?? []) track.stop();
     };
-  }, [inviteCode]);
+  }, [inviteCode, loadAttempt]);
 
   const updateStream = (nextStream: MediaStream | null) => {
     streamRef.current = nextStream;
@@ -97,6 +104,9 @@ export function RoomPage() {
     return (
       <main className="loading-page">
         <div className="inline-error">{pageError || "Комната не найдена"}</div>
+        <button type="button" className="button button--primary" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
+          <RefreshCw size={16} /> Повторить
+        </button>
         <button type="button" className="button button--secondary" onClick={() => navigate(`/join/${inviteCode}`)}>Вернуться ко входу</button>
       </main>
     );

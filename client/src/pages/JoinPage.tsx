@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, LockKeyhole, Radio, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, LockKeyhole, Radio, RefreshCw, Users } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { RoomInfo } from "../types";
@@ -13,9 +13,13 @@ export function JoinPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setError("");
+    setRoom(null);
     void api.getRoom(inviteCode)
       .then((result) => {
         if (!active) return;
@@ -25,10 +29,14 @@ export function JoinPage() {
         }
         setRoom(result.room);
       })
-      .catch((caught: unknown) => active && setError(caught instanceof Error ? caught.message : "Ссылка недействительна"))
-      .finally(() => active && setLoading(false));
+      .catch((caught: unknown) => {
+        if (active) setError(caught instanceof Error ? caught.message : "Ссылка недействительна");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => { active = false; };
-  }, [inviteCode, navigate]);
+  }, [inviteCode, loadAttempt, navigate]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -89,6 +97,9 @@ export function JoinPage() {
             <LockKeyhole size={30} />
             <h1>Не удалось открыть комнату</h1>
             <p>{error || "Ссылка недействительна"}</p>
+            <button type="button" className="button button--primary" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
+              <RefreshCw size={16} /> Повторить
+            </button>
             <Link to="/" className="button button--secondary">На главную</Link>
           </div>
         )}

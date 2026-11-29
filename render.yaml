@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: potok
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: CLIENT_ORIGIN
+        sync: false
+      - key: SESSION_TTL_HOURS
+        value: 24
+      - key: ROOM_TTL_HOURS
+        value: 24
+      - key: STUN_URL
+        value: stun.l.google.com:19302
+      - key: TURN_URL
+        value: ""
+      - key: TURN_USERNAME
+        value: ""
+      - key: TURN_PASSWORD
+        value: ""

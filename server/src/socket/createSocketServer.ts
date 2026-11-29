@@ -2,7 +2,7 @@ import type { Server as HttpServer } from "node:http";
 import { z, ZodError } from "zod";
 import { Server as SocketServer, type Socket } from "socket.io";
 import type { AppConfig, RoomRecord, SessionRecord } from "../types";
-import { AppDatabase } from "../database/Database";
+import type { PersistenceStore } from "../database/PersistenceStore";
 import { RoomService } from "../rooms/RoomService";
 import { RoomRuntime } from "../rooms/RoomRuntime";
 import { SESSION_COOKIE, readCookieHeader } from "../sessions/cookies";
@@ -55,12 +55,19 @@ interface AuthorizedContext {
 export function createSocketServer(
   httpServer: HttpServer,
   config: AppConfig,
-  database: AppDatabase,
+  database: PersistenceStore,
   service: RoomService,
   runtime: RoomRuntime
 ): SocketServer<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData> {
   const io = new SocketServer<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>(httpServer, {
-    ...(config.nodeEnv === "production" ? {} : { cors: { origin: config.clientOrigin, credentials: true } }),
+    cors: {
+      origin: config.clientOrigin,
+      credentials: true,
+      methods: ["GET", "POST"]
+    },
+    allowRequest: (request, callback) => {
+      callback(null, request.headers.origin === config.clientOrigin);
+    },
     transports: ["websocket", "polling"],
     pingTimeout: 20_000,
     pingInterval: 25_000

@@ -23,7 +23,7 @@
 - Node.js 20 или новее (рекомендуется актуальная LTS-версия);
 - npm, поставляемый вместе с Node.js;
 - Chrome или Edge;
-- для доступа через интернет — `cloudflared` и, настоятельно рекомендуется, TURN-сервер.
+- для надёжного WebRTC-доступа через интернет настоятельно рекомендуется TURN-сервер.
 
 `better-sqlite3` использует нативный модуль. Для официальных LTS-версий Node.js обычно загружается готовая сборка. Если npm вынужден собирать модуль локально, могут понадобиться Python и Visual Studio Build Tools с компонентом Desktop development with C++.
 
@@ -42,12 +42,12 @@ Copy-Item .env.example .env
 ## Переменные окружения
 
 ```env
-NODE_ENV=development
-PORT=3000
-CLIENT_ORIGIN=http://localhost:5173
+NODE_ENV=production
+PORT=10000
+CLIENT_ORIGIN=https://your-app.onrender.com
 SESSION_TTL_HOURS=24
 ROOM_TTL_HOURS=24
-STUN_URL=stun:stun.l.google.com:19302
+STUN_URL=stun.l.google.com:19302
 TURN_URL=
 TURN_USERNAME=
 TURN_PASSWORD=
@@ -55,12 +55,15 @@ TURN_PASSWORD=
 
 | Переменная | Назначение |
 | --- | --- |
-| `PORT` | Один production-порт для сайта, API и Socket.IO. По умолчанию `3000`. |
-| `CLIENT_ORIGIN` | Origin Vite-клиента в development. |
+| `NODE_ENV` | В Render должен иметь значение `production`. |
+| `PORT` | Один порт для сайта, API и Socket.IO. Render передаёт его процессу через окружение. |
+| `CLIENT_ORIGIN` | Единственный разрешённый origin сайта, например `https://potok.onrender.com`, без пути и завершающего `/`. В production обязателен. |
 | `SESSION_TTL_HOURS` | Срок гостевой cookie-сессии. |
 | `ROOM_TTL_HOURS` | Срок жизни открытой комнаты. |
-| `STUN_URL` | STUN-сервер для обнаружения внешнего адреса peer. |
+| `STUN_URL` | STUN-сервер для обнаружения внешнего адреса peer. Префикс `stun:` добавляется автоматически, если его нет. |
 | `TURN_*` | Адрес и учётные данные TURN-сервера для relay-соединений. |
+
+По умолчанию SQLite открывается по абсолютному пути `server/data/app.sqlite`, вычисленному от расположения серверного модуля, а не от текущей директории процесса. Необязательный `DATABASE_PATH` также поддерживается: абсолютный путь используется как есть, относительный разрешается от каталога `server`. Родительская папка создаётся автоматически.
 
 Если TURN не настроен, сервер запускается и печатает предупреждение:
 
@@ -71,6 +74,14 @@ TURN server is not configured. Some users may be unable to connect.
 STUN достаточно для локальной разработки и части домашних сетей, но не гарантирует связь через корпоративные сети, CGNAT и строгие межсетевые экраны. Для реального доступа через интернет настройте TURN/TLS, например собственный coturn или управляемый TURN-сервис. `TURN_URL` обычно выглядит как `turn:turn.example.com:3478` или `turns:turn.example.com:5349`.
 
 ## Разработка
+
+Для локальной разработки задайте в `.env`:
+
+```env
+NODE_ENV=development
+PORT=3000
+CLIENT_ORIGIN=http://localhost:5173
+```
 
 ```powershell
 npm run dev
@@ -103,28 +114,33 @@ npm run build
 npm start
 ```
 
-Откройте `http://localhost:3000`. После сборки Express раздаёт `client/dist`, API и Socket.IO через тот же порт и домен. SQLite создаётся автоматически в `server/data/app.sqlite`.
+После сборки Express раздаёт `client/dist`, а API и Socket.IO работают через тот же порт и домен. Маршруты `/`, `/room/*` и `/join/*` возвращают `client/dist/index.html`; `/api/*` и `/socket.io/*` обрабатываются раньше SPA fallback.
 
 Для production обязательно установите:
 
 ```env
 NODE_ENV=production
-PORT=3000
+PORT=10000
+CLIENT_ORIGIN=https://your-app.onrender.com
 ```
 
-В production cookie получает флаг `Secure`. Поэтому внешние пользователи должны открывать приложение по HTTPS; Cloudflare Tunnel это обеспечивает.
+В production cookie получает флаг `Secure`. Express доверяет одному reverse proxy Render, поэтому корректно использует `X-Forwarded-Proto` и `X-Forwarded-For`. Socket.IO разрешает только `CLIENT_ORIGIN`, сначала пробует WebSocket (`wss://` на HTTPS-странице), сохраняет polling fallback и автоматически переподключается.
 
-## Cloudflare Tunnel
+## Деплой на Render Free
 
-Сначала оставьте production-сервер работающим на порту 3000, затем во втором окне PowerShell выполните:
+В корне находится Blueprint [`render.yaml`](./render.yaml). Он создаёт один Node web service со следующими командами:
 
-```powershell
-cloudflared tunnel --url http://localhost:3000
+```text
+Build: npm install && npm run build
+Start: npm start
+Health check: /api/health
 ```
 
-Откройте выданный HTTPS-адрес и создайте комнату уже через него, чтобы приглашение содержало внешний домен. Tunnel передаёт сайт, API и Socket.IO, но не передаёт WebRTC-медиа и не заменяет TURN-сервер.
+При создании Blueprint задайте `CLIENT_ORIGIN` равным фактическому HTTPS URL сервиса, например `https://potok.onrender.com`. Если имя сервиса или домен изменились, обновите переменную и перезапустите сервис. Не добавляйте TURN-пароль в `render.yaml`: задавайте секретные значения в Render Dashboard.
 
-Для постоянного домена лучше создать именованный Cloudflare Tunnel и направить hostname на `http://localhost:3000`.
+После деплоя проверьте главную страницу, создание комнаты, ссылку приглашения, вход второго пользователя, чат и WebRTC-сигналинг. Для проверки аудио и экрана нужны два браузерных контекста и разрешения на медиоустройства.
+
+> **Важно:** SQLite на Render Free является временным хранилищем. Комнаты, сессии и сообщения могут исчезнуть при рестарте, redeploy или пересоздании экземпляра. Это допустимо только для текущего временного варианта. Для постоянных данных замените адаптер `AppDatabase` на PostgreSQL; бизнес-логика зависит от интерфейса `PersistenceStore` и не содержит SQL.
 
 ## Структура проекта
 
@@ -142,7 +158,7 @@ voice-social/
 │   └── package.json
 ├── server/
 │   ├── src/
-│   │   ├── database/     # SQLite-схема и репозиторий
+│   │   ├── database/     # интерфейс хранилища и SQLite-адаптер
 │   │   ├── middleware/   # безопасная обработка ошибок
 │   │   ├── rooms/        # бизнес-правила и live-присутствие
 │   │   ├── sessions/     # cookie-сессии
@@ -153,7 +169,7 @@ voice-social/
 └── tests/                # unit/API/integration-тесты
 ```
 
-Долговечные данные инкапсулированы классом `AppDatabase`, а правила — `RoomService`. Это отделяет бизнес-логику от SQLite и упрощает будущую замену репозитория на PostgreSQL.
+Данные инкапсулированы классом `AppDatabase`, который реализует `PersistenceStore`, а правила — `RoomService`. Это отделяет бизнес-логику от SQLite и оставляет точку замены на PostgreSQL без изменения API комнат и структуры Socket.IO-событий.
 
 ## Модель безопасности
 
@@ -165,6 +181,8 @@ voice-social/
 - REST и Socket.IO payload проверяются через Zod;
 - Express и события имеют отдельные ограничения частоты;
 - Helmet задаёт HTTP-заголовки безопасности;
+- `trust proxy = 1` учитывает заголовки Render `X-Forwarded-Proto` и `X-Forwarded-For` для HTTPS и rate limit;
+- Socket.IO отклоняет handshake с origin, отличным от `CLIENT_ORIGIN`;
 - имя и сообщения принимаются только как простой текст; React экранирует их при выводе;
 - удалённо включить чужой микрофон невозможно;
 - закрытые и просроченные комнаты очищаются фоновым заданием.

@@ -5,7 +5,7 @@ import type { AppConfig, IceServerConfig } from "./types";
 const environmentSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
-  CLIENT_ORIGIN: z.string().default("http://localhost:5173"),
+  CLIENT_ORIGIN: z.string().optional(),
   DATABASE_PATH: z.string().optional(),
   SESSION_TTL_HOURS: z.coerce.number().positive().default(24),
   ROOM_TTL_HOURS: z.coerce.number().positive().default(24),
@@ -15,12 +15,40 @@ const environmentSchema = z.object({
   TURN_PASSWORD: z.string().optional()
 });
 
+function resolveClientOrigin(value: string | undefined, nodeEnv: AppConfig["nodeEnv"]): string {
+  const candidate = value?.trim();
+  if (!candidate) {
+    if (nodeEnv === "production") {
+      throw new Error("CLIENT_ORIGIN is required when NODE_ENV=production");
+    }
+    return "http://localhost:5173";
+  }
+
+  const url = new URL(candidate);
+  if (!["http:", "https:"].includes(url.protocol) || url.origin !== candidate.replace(/\/$/, "")) {
+    throw new Error("CLIENT_ORIGIN must be an HTTP(S) origin without a path");
+  }
+  return url.origin;
+}
+
+function resolveDatabasePath(value: string | undefined): string {
+  const candidate = value?.trim();
+  if (!candidate) return path.resolve(__dirname, "..", "data", "app.sqlite");
+  if (candidate === ":memory:") return candidate;
+  return path.isAbsolute(candidate) ? path.normalize(candidate) : path.resolve(__dirname, "..", candidate);
+}
+
+function normalizeIceUrl(value: string, scheme: "stun" | "turn"): string {
+  const candidate = value.trim();
+  return candidate && !/^(?:stun|stuns|turn|turns):/i.test(candidate) ? `${scheme}:${candidate}` : candidate;
+}
+
 export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = environmentSchema.parse(environment);
   const iceServers: IceServerConfig[] = [];
 
   if (parsed.STUN_URL.trim()) {
-    iceServers.push({ urls: parsed.STUN_URL.trim() });
+    iceServers.push({ urls: normalizeIceUrl(parsed.STUN_URL, "stun") });
   }
 
   const turnConfigured = Boolean(
@@ -29,7 +57,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
 
   if (turnConfigured && parsed.TURN_URL && parsed.TURN_USERNAME && parsed.TURN_PASSWORD) {
     iceServers.push({
-      urls: parsed.TURN_URL.trim(),
+      urls: normalizeIceUrl(parsed.TURN_URL, "turn"),
       username: parsed.TURN_USERNAME,
       credential: parsed.TURN_PASSWORD
     });
@@ -38,8 +66,8 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
   return {
     nodeEnv: parsed.NODE_ENV,
     port: parsed.PORT,
-    clientOrigin: parsed.CLIENT_ORIGIN,
-    databasePath: parsed.DATABASE_PATH ?? path.resolve(process.cwd(), "server/data/app.sqlite"),
+    clientOrigin: resolveClientOrigin(parsed.CLIENT_ORIGIN, parsed.NODE_ENV),
+    databasePath: resolveDatabasePath(parsed.DATABASE_PATH),
     sessionTtlHours: parsed.SESSION_TTL_HOURS,
     roomTtlHours: parsed.ROOM_TTL_HOURS,
     iceServers,

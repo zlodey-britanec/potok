@@ -1,6 +1,9 @@
+import fs from "node:fs";
+import path from "node:path";
 import DatabaseDriver from "better-sqlite3";
 import { databaseSchema } from "./schema";
 import type { MessageRecord, RoomRecord, SessionRecord, SessionRole } from "../types";
+import type { PersistenceStore } from "./PersistenceStore";
 
 interface RoomRow {
   id: string;
@@ -78,10 +81,16 @@ function mapMessage(row: MessageRow): MessageRecord {
   };
 }
 
-export class AppDatabase {
+export class AppDatabase implements PersistenceStore {
   private readonly driver: DatabaseDriver.Database;
 
   public constructor(filePath: string) {
+    if (filePath !== ":memory:") {
+      if (!path.isAbsolute(filePath)) {
+        throw new Error(`SQLite database path must be absolute: ${filePath}`);
+      }
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    }
     this.driver = new DatabaseDriver(filePath);
     this.driver.pragma("foreign_keys = ON");
     this.driver.exec(databaseSchema);

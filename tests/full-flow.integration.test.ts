@@ -36,6 +36,25 @@ describe("full room flow", () => {
     guestSocket = await connectSocket(started.url, guestCookie, inviteCode);
     expect(started.context.runtime.count(started.context.service.getOpenRoom(inviteCode).id)).toBe(2);
 
+    const guestSessionId = guestResponse.body.session.id as string;
+    const receivedOffer = new Promise<string>((resolve) => {
+      guestSocket?.once("peer:offer", (payload) => resolve(payload.description.sdp));
+    });
+    ownerSocket.emit("peer:offer", {
+      targetSessionId: guestSessionId,
+      description: { type: "offer", sdp: "render-smoke-offer" }
+    });
+    expect(await receivedOffer).toBe("render-smoke-offer");
+
+    const receivedCandidate = new Promise<string>((resolve) => {
+      guestSocket?.once("peer:ice-candidate", (payload) => resolve(payload.candidate.candidate));
+    });
+    ownerSocket.emit("peer:ice-candidate", {
+      targetSessionId: guestSessionId,
+      candidate: { candidate: "candidate:render-smoke" }
+    });
+    expect(await receivedCandidate).toBe("candidate:render-smoke");
+
     const receivedMessage = new Promise<string>((resolve) => {
       ownerSocket?.once("chat:message", (message) => resolve(message.content));
     });

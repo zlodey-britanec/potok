@@ -5,7 +5,7 @@ import cookieParser from "cookie-parser";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import type { AppConfig } from "./types";
-import { AppDatabase } from "./database/Database";
+import type { PersistenceStore } from "./database/PersistenceStore";
 import { RoomService } from "./rooms/RoomService";
 import { RoomRuntime } from "./rooms/RoomRuntime";
 import { createRoomSchema, inviteCodeSchema, joinRoomSchema } from "./rooms/validation";
@@ -15,7 +15,7 @@ import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
 
 export interface AppDependencies {
   config: AppConfig;
-  database: AppDatabase;
+  database: PersistenceStore;
   service: RoomService;
   runtime: RoomRuntime;
 }

@@ -53,11 +53,16 @@ export function cookieHeader(setCookie: string[] | string | undefined): string {
   return cookies.map((cookie) => cookie.split(";")[0]).join("; ");
 }
 
-export function connectSocket(url: string, cookie: string, inviteCode: string): Promise<TestClientSocket> {
+export function connectSocket(
+  url: string,
+  cookie: string,
+  inviteCode: string,
+  transports: Array<"websocket" | "polling"> = ["websocket"]
+): Promise<TestClientSocket> {
   return new Promise((resolve, reject) => {
     const socket: TestClientSocket = createClient(url, {
-      transports: ["websocket"],
-      extraHeaders: { Cookie: cookie },
+      transports,
+      extraHeaders: { Cookie: cookie, Origin: "http://localhost:5173" },
       reconnection: false,
       timeout: 5_000
     });
