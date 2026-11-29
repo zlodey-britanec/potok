@@ -6,6 +6,7 @@ const environmentSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   CLIENT_ORIGIN: z.string().optional(),
+  RENDER_EXTERNAL_URL: z.string().optional(),
   DATABASE_PATH: z.string().optional(),
   SESSION_TTL_HOURS: z.coerce.number().positive().default(24),
   ROOM_TTL_HOURS: z.coerce.number().positive().default(24),
@@ -19,7 +20,7 @@ function resolveClientOrigin(value: string | undefined, nodeEnv: AppConfig["node
   const candidate = value?.trim();
   if (!candidate) {
     if (nodeEnv === "production") {
-      throw new Error("CLIENT_ORIGIN is required when NODE_ENV=production");
+      throw new Error("Set CLIENT_ORIGIN when NODE_ENV=production and RENDER_EXTERNAL_URL is unavailable");
     }
     return "http://localhost:5173";
   }
@@ -66,7 +67,10 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
   return {
     nodeEnv: parsed.NODE_ENV,
     port: parsed.PORT,
-    clientOrigin: resolveClientOrigin(parsed.CLIENT_ORIGIN, parsed.NODE_ENV),
+    clientOrigin: resolveClientOrigin(
+      parsed.CLIENT_ORIGIN?.trim() || (parsed.NODE_ENV === "production" ? parsed.RENDER_EXTERNAL_URL : undefined),
+      parsed.NODE_ENV
+    ),
     databasePath: resolveDatabasePath(parsed.DATABASE_PATH),
     sessionTtlHours: parsed.SESSION_TTL_HOURS,
     roomTtlHours: parsed.ROOM_TTL_HOURS,

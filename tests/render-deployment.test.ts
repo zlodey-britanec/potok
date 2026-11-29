@@ -35,8 +35,15 @@ describe("Render deployment configuration", () => {
     expect(config.databasePath).toBe(path.resolve(__dirname, "..", "server", "data", "app.sqlite"));
   });
 
-  it("requires an explicit production client origin", () => {
+  it("requires a production origin outside Render", () => {
     expect(() => loadConfig({ NODE_ENV: "production", PORT: "10000" })).toThrow("CLIENT_ORIGIN");
+  });
+
+  it("uses the Render service URL by default and honors an explicit origin", () => {
+    const renderEnv = { NODE_ENV: "production", RENDER_EXTERNAL_URL: "https://potok-2ug4.onrender.com" };
+    expect(loadConfig({ ...renderEnv, CLIENT_ORIGIN: "" }).clientOrigin).toBe(renderEnv.RENDER_EXTERNAL_URL);
+    expect(loadConfig({ ...renderEnv, CLIENT_ORIGIN: "https://voice.example.com" }).clientOrigin)
+      .toBe("https://voice.example.com");
   });
 
   it("accepts Socket.IO polling from the configured origin", async () => {

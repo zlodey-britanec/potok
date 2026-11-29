@@ -9,6 +9,10 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NPM_CONFIG_INCLUDE
+        value: dev
+      - key: NODE_VERSION
+        value: "22.23.2"
       - key: PORT
         value: 10000
       - key: CLIENT_ORIGIN
