@@ -47,6 +47,11 @@ export function createApp(dependencies: AppDependencies): Express {
   app.use(config.nodeEnv === "production" ? helmet() : helmet({ contentSecurityPolicy: false }));
   app.use(express.json({ limit: "16kb" }));
   app.use(cookieParser());
+  app.use("/api", (_request, response, next) => {
+    response.set("Cache-Control", "private, no-store");
+    next();
+  });
+  app.get("/api/health", (_request, response) => response.json({ status: "ok" }));
 
   const apiLimiter = rateLimit({
     windowMs: 60_000,
@@ -64,9 +69,15 @@ export function createApp(dependencies: AppDependencies): Express {
   });
   app.use("/api", apiLimiter);
 
-  app.get("/api/health", (_request, response) => response.json({ status: "ok" }));
+  app.get("/api/ready", async (_request, response) => {
+    try {
+      await database.checkReady();
+      response.json({ status: "ok" });
+    } catch {
+      response.status(503).json({ status: "unavailable" });
+    }
+  });
   app.get("/api/config", (request, response) => {
-    response.set("Cache-Control", "private, no-store");
     const iceServers = [...config.iceServers];
     const session = config.turn ? service.findSessionFromToken(readSessionToken(request)) : null;
     const room = session && !session.isBlocked ? database.findRoomById(session.roomId) : null;
@@ -169,7 +180,8 @@ export function createApp(dependencies: AppDependencies): Express {
     app.use((request, response, next) => {
       const isPageRequest = request.method === "GET" || request.method === "HEAD";
       if (isPageRequest && !isBackendPath(request.path)) {
-        response.sendFile(clientIndexFile);
+        response.set("Cache-Control", "private, no-store");
+        response.sendFile(clientIndexFile, { cacheControl: false });
         return;
       }
       next();

@@ -96,6 +96,10 @@ export class AppDatabase implements PersistenceStore {
     this.driver.exec(databaseSchema);
   }
 
+  public checkReady(): void {
+    this.driver.prepare("SELECT 1 FROM rooms LIMIT 0").get();
+  }
+
   public close(): void {
     this.driver.close();
   }

@@ -1,0 +1,53 @@
+name: Cloud.ru pilot image
+
+on:
+  push:
+    branches: [cloud-ru-migration]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Build and run the test suite in Linux
+        run: |
+          docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+            --load --tag "potok:$GITHUB_SHA" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+
+      - name: Check the runtime image
+        shell: bash
+        run: |
+          set -euo pipefail
+          base_url=http://127.0.0.1:18080
+          image="potok:$GITHUB_SHA"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Config.User}}' "$image")" = "linux/amd64 1000:1000"
+          container=$(docker run -d -p 127.0.0.1:18080:8080 \
+            -e PORT=8080 -e CLIENT_ORIGIN="$base_url" "$image")
+          trap 'docker logs "$container"; docker rm -f "$container" >/dev/null' EXIT
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 --max-time 3 "$base_url/api/health"
+          curl -fsS --max-time 5 "$base_url/api/ready" | jq -e '.status == "ok"'
+          curl -fsS --max-time 5 "$base_url/join/test" | grep -F '<div id="root"></div>'
+          curl -fsS --max-time 5 -H 'Sec-Fetch-Site: same-origin' \
+            "$base_url/socket.io/?EIO=4&transport=polling" | grep -q '^0{'
+          docker stop -t 10 "$container" >/dev/null
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$container")" = 0
+
+      - name: Save the tested image
+        run: docker save "potok:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/potok-image.tar.gz"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: potok-linux-amd64
+          path: ${{ runner.temp }}/potok-image.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

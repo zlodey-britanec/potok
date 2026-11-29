@@ -13,13 +13,13 @@ const runtime = new RoomRuntime();
 const service = new RoomService(database, config);
 const app = createApp({ config, database, runtime, service });
 const httpServer = createServer(app);
-createSocketServer(httpServer, config, database, service, runtime);
+const io = createSocketServer(httpServer, config, database, service, runtime);
 
 if (!config.turn) {
   console.warn("TURN server is not configured. Some users may be unable to connect.");
 }
 if (config.nodeEnv === "production") {
-  console.warn("SQLite storage is ephemeral on Render Free. Rooms, sessions, and messages are lost after restart or redeploy.");
+  console.warn("SQLite on ephemeral storage loses rooms, sessions, and messages when the instance is replaced.");
 }
 
 const cleanupTimer = setInterval(() => {
@@ -32,13 +32,27 @@ httpServer.listen(config.port, "0.0.0.0", () => {
   console.info(`Voice Social is listening on 0.0.0.0:${config.port}`);
 });
 
-function shutdown(): void {
+let shuttingDown = false;
+
+async function shutdown(): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
   clearInterval(cleanupTimer);
-  httpServer.close(() => {
+  const deadline = setTimeout(() => {
+    console.error("Timed out while stopping the application.");
+    process.exit(1);
+  }, 8_000).unref();
+  try {
+    // Socket.IO closes both active transports and the attached HTTP server.
+    await io.close();
     database.close();
-    process.exit(0);
-  });
+  } catch (error) {
+    console.error("Failed to stop the application.", error);
+    process.exitCode = 1;
+  } finally {
+    clearTimeout(deadline);
+  }
 }
 
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+process.on("SIGINT", () => void shutdown());
+process.on("SIGTERM", () => void shutdown());

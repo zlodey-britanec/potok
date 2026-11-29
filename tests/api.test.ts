@@ -44,7 +44,16 @@ describe("room HTTP API", () => {
     expect(response.body.error.code).toBe("ROOM_LOCKED");
   });
 
-  it("rate-limits excessive HTTP requests", async () => {
+  it("distinguishes process health from database readiness", async () => {
+    await request(context.app).get("/api/ready").expect("Cache-Control", "private, no-store")
+      .expect(200, { status: "ok" });
+    const unavailable = createTestContext();
+    unavailable.database.close();
+    await request(unavailable.app).get("/api/ready").expect(503, { status: "unavailable" });
+    await request(unavailable.app).get("/api/health").expect(200, { status: "ok" });
+  });
+
+  it("rate-limits user API requests without blocking liveness checks", async () => {
     const config = testConfig({ nodeEnv: "development" });
     const database = new AppDatabase(":memory:");
     const runtime = new RoomRuntime();
@@ -52,10 +61,11 @@ describe("room HTTP API", () => {
     const app = createApp({ config, database, runtime, service });
     try {
       for (let index = 0; index < 120; index += 1) {
-        await request(app).get("/api/health").expect(200);
+        await request(app).get("/api/config").expect(200);
       }
-      const limited = await request(app).get("/api/health").expect(429);
+      const limited = await request(app).get("/api/config").expect(429);
       expect(limited.body.error.code).toBe("RATE_LIMIT");
+      await request(app).get("/api/health").expect(200, { status: "ok" });
     } finally {
       database.close();
     }

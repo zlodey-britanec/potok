@@ -6,6 +6,7 @@ import type { MessageRecord, RoomRecord, SessionRecord } from "../types";
  * API, or Socket.IO contracts.
  */
 export interface PersistenceStore {
+  checkReady(): void | Promise<void>;
   close(): void;
   createRoomWithOwner(room: RoomRecord, owner: SessionRecord): void;
   insertSession(session: SessionRecord): void;

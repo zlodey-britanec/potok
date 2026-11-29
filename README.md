@@ -151,6 +151,24 @@ Blueprint использует Node.js 22.23.2 и устанавливает з�
 
 > **Важно:** SQLite на Render Free является временным хранилищем. Комнаты, сессии и сообщения могут исчезнуть при рестарте, redeploy или пересоздании экземпляра. Это допустимо только для текущего временного варианта. Для постоянных данных замените адаптер `AppDatabase` на PostgreSQL; бизнес-логика зависит от интерфейса `PersistenceStore` и не содержит SQL.
 
+## Пилот на Cloud.ru Evolution Container Apps
+
+Ветка `cloud-ru-migration` запускает проверку и сборку Linux-образа в GitHub Actions. В результатах успешного запуска скачайте артефакт `potok-linux-amd64` и распакуйте ZIP. На Linux-хосте или в Docker Desktop загрузите из него образ. Подставьте полный Git SHA из запуска и URI своего приватного реестра.
+
+```powershell
+$sha = "<git-sha>"
+$registry = "<registry>.cr.cloud.ru"
+$image = "${registry}/potok:${sha}"
+docker load --input potok-image.tar.gz
+docker tag "potok:$sha" $image
+$env:AR_KEY_SECRET | docker login $registry --username $env:AR_KEY_ID --password-stdin
+docker push $image
+```
+
+В Container Apps создайте отдельный Container Service с этим образом. Укажите порт `8080`, один экземпляр (`min=1`, `max=1`), публичный адрес, HTTP-пробу `/api/health` и выключенный привилегированный режим. Для пилота используйте SQLite в каталоге `/app/data` и тестовые комнаты. `PORT` передаёт платформа. В `CLIENT_ORIGIN` задайте фактический публичный HTTPS-адрес. Если адрес становится известен только после создания сервиса, укажите для первой ревизии `https://pilot.invalid` и замените его фактическим адресом до проверки комнат. Доступ гостя по приглашению проверяет само приложение. [Создание Container Service](https://cloud.ru/docs/container-apps-evolution/ug/topics/guides__container-create)
+
+Проверьте `/api/health` и `/api/ready`, затем войдите в одну комнату из двух профилей. При двух активных WebSocket-подключениях выполните отдельный HTTP-запрос и отправьте сообщение. Повторите проверку с polling. Перезапуск экземпляра пилота может стереть тестовые комнаты. Для рабочего запуска требуются отдельный TURN и согласованный режим постоянного хранения.
+
 ## Структура проекта
 
 ```text
