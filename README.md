@@ -153,16 +153,15 @@ Blueprint использует Node.js 22.23.2 и устанавливает з�
 
 ## Пилот на Cloud.ru Evolution Container Apps
 
-Ветка `cloud-ru-migration` запускает проверку и сборку Linux-образа в GitHub Actions. В результатах успешного запуска скачайте артефакт `potok-linux-amd64` и распакуйте ZIP. На Linux-хосте или в Docker Desktop загрузите из него образ. Подставьте полный Git SHA из запуска и URI своего приватного реестра.
+Ветка `cloud-ru-migration` запускает проверку и сборку Linux-образа в GitHub Actions. В результатах успешного запуска скачайте артефакт `potok-linux-amd64` и распакуйте ZIP. Для публикации из Linux используйте Skopeo. Подставьте полный Git SHA из запуска и URI приватного реестра. Задайте `AR_KEY_ID` и `AR_KEY_SECRET` в защищённой среде публикации. Команда `copy` отправляет Docker Manifest V2 и сохраняет digest опубликованного образа в `potok-image.digest`.
 
-```powershell
-$sha = "<git-sha>"
-$registry = "<registry>.cr.cloud.ru"
-$image = "${registry}/potok:${sha}"
-docker load --input potok-image.tar.gz
-docker tag "potok:$sha" $image
-$env:AR_KEY_SECRET | docker login $registry --username $env:AR_KEY_ID --password-stdin
-docker push $image
+```bash
+sha='<git-sha>'
+registry='<registry>.cr.cloud.ru'
+image="${registry}/potok:${sha}"
+printf '%s' "$AR_KEY_SECRET" | skopeo login --username "$AR_KEY_ID" --password-stdin "$registry"
+skopeo copy --format v2s2 --digestfile potok-image.digest \
+  docker-archive:potok-image.tar.gz "docker://$image"
 ```
 
 В Container Apps создайте отдельный Container Service с этим образом. Укажите порт `8080`, один экземпляр (`min=1`, `max=1`), публичный адрес, HTTP-пробу `/api/health` и выключенный привилегированный режим. Для пилота используйте SQLite в каталоге `/app/data` и тестовые комнаты. `PORT` передаёт платформа. В `CLIENT_ORIGIN` задайте фактический публичный HTTPS-адрес. Если адрес становится известен только после создания сервиса, укажите для первой ревизии `https://pilot.invalid` и замените его фактическим адресом до проверки комнат. Доступ гостя по приглашению проверяет само приложение. [Создание Container Service](https://cloud.ru/docs/container-apps-evolution/ug/topics/guides__container-create)

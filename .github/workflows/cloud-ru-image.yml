@@ -39,8 +39,15 @@ jobs:
           docker stop -t 10 "$container" >/dev/null
           test "$(docker inspect --format '{{.State.ExitCode}}' "$container")" = 0
 
-      - name: Save the tested image
-        run: docker save "potok:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/potok-image.tar.gz"
+      - name: Save the tested image and verify the registry manifest format
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/potok-image.tar.gz"
+          docker save "potok:$GITHUB_SHA" | gzip -1 > "$archive"
+          skopeo copy --format v2s2 "docker-archive:$archive" "dir:$RUNNER_TEMP/potok-v2"
+          jq -e '.schemaVersion == 2 and .mediaType == "application/vnd.docker.distribution.manifest.v2+json"' \
+            "$RUNNER_TEMP/potok-v2/manifest.json" >/dev/null
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
