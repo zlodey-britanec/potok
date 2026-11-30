@@ -31,14 +31,11 @@ jobs:
           image="potok:$GITHUB_SHA"
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Config.User}}' "$image")" = "linux/amd64 1000:1000"
           container=$(docker run -d -p 127.0.0.1:18080:8080 \
-            -e PORT=8080 -e CLIENT_ORIGIN="$base_url" "$image")
+            -e PORT=8080 -e CLIENT_ORIGIN=http://127.0.0.1:8080 "$image")
           trap 'docker logs "$container"; docker rm -f "$container" >/dev/null' EXIT
           curl -fsS --retry 15 --retry-all-errors --retry-delay 1 --retry-max-time 20 \
             --max-time 3 "$base_url/api/health"
-          curl -fsS --max-time 5 "$base_url/api/ready" | jq -e '.status == "ok"'
-          curl -fsS --max-time 5 "$base_url/join/test" | grep -F '<div id="root"></div>'
-          curl -fsS --max-time 5 -H 'Sec-Fetch-Site: same-origin' \
-            "$base_url/socket.io/?EIO=4&transport=polling" | grep -q '^0{'
+          docker exec -i "$container" node - http://127.0.0.1:8080 < scripts/check-deployment.cjs
           docker stop -t 10 "$container" >/dev/null
           test "$(docker inspect --format '{{.State.ExitCode}}' "$container")" = 0
 
